@@ -1,3 +1,5 @@
-*.pkl
+data/raw_prices.pkl
 .ipynb_checkpoints/
 __pycache__/
+.venv/
+.DS_Store
