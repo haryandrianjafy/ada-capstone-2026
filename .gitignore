@@ -3,3 +3,6 @@ data/raw_prices.pkl
 __pycache__/
 .venv/
 .DS_Store
+
+data/prices_clean.pkl
+.vscode/

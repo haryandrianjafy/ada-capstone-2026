@@ -1,8 +1,12 @@
-"""Shared settings and functions for notebooks 03 to 06.
+"""Shared settings and functions for notebooks 03 to 07.
 
 AI declaration: this module was drafted with Claude (Anthropic), which was asked to
-write the feature, covariance, optimizer, performance and bootstrap functions.
+write the feature, covariance, optimizer, performance, bootstrap and output functions.
 """
+import re
+from pathlib import Path
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import quadprog
@@ -40,7 +44,7 @@ def rank_scale(row):
 
 
 # ------------------------------------------------------------- risk estimates
-def risk_estimate(daily, model):
+def risk_estimate(daily, model, n_factors=N_FACTORS):
     """Monthly covariance matrix from a (days x stocks) array of daily returns."""
     if model == "sample":
         cov = np.cov(daily, rowvar=False)
@@ -50,7 +54,7 @@ def risk_estimate(daily, model):
         # keep the main common movements, treat the rest as stock-specific noise
         sample = np.cov(daily, rowvar=False)
         values, vectors = np.linalg.eigh(sample)            # ascending order
-        top = vectors[:, -N_FACTORS:] * np.sqrt(values[-N_FACTORS:])
+        top = vectors[:, -n_factors:] * np.sqrt(values[-n_factors:])
         cov = top @ top.T
         np.fill_diagonal(cov, np.diag(sample))              # keep each stock's variance
     else:
@@ -104,3 +108,40 @@ def block_bootstrap_index(n_obs, n_draws=5000, block=6, seed=SEED):
     starts = rng.integers(0, n_obs, size=(n_draws, n_blocks))
     index = (starts[:, :, None] + np.arange(block)) % n_obs
     return index.reshape(n_draws, -1)[:, :n_obs]
+
+
+# ----------------------------------------------------------- figures and tables
+COLOR = {"mean": "#257de0", "ridge": "#f47230", "trees": "#00b894",
+         "equal": "#333333", "min_var": "#999999"}
+NAME = {**RET_LABEL, "equal": "Equal weight", "min_var": "Minimum variance"}
+
+
+def set_style():
+    """Same look for every figure, and make sure the output folders exist."""
+    Path("figures").mkdir(exist_ok=True)
+    Path("tables").mkdir(exist_ok=True)
+    plt.rcParams.update({
+        "figure.dpi": 110, "savefig.bbox": "tight", "font.size": 9, "axes.titlesize": 10,
+        "axes.titlelocation": "left", "axes.spines.top": False, "axes.spines.right": False,
+        "axes.edgecolor": "#b0b0b0", "axes.grid": True, "grid.color": "#ebebeb",
+        "axes.axisbelow": True, "legend.frameon": False, "lines.linewidth": 1.8})
+
+
+def save_figure(name):
+    plt.savefig(f"figures/{name}.pdf")
+    plt.show()
+
+
+def save_table(table, name, decimals=2):
+    """Write a table for the paper (LaTeX) and return it rounded for reading."""
+    def cell(x):
+        if isinstance(x, str):
+            return re.sub(r"-(?=\d)", "$-$", x.replace("%", r"\%"))
+        return "--" if pd.isna(x) else f"{x:.{decimals}f}".replace("-", "$-$")
+    flat = table.reset_index()
+    lines = [r"\begin{tabular}{" + "l" * table.index.nlevels + "r" * table.shape[1] + "}", r"\hline"]
+    lines.append(" & ".join(cell(str(c)) for c in flat.columns) + r" \\ \hline")
+    lines += [" & ".join(cell(x) for x in row) + r" \\" for row in flat.values]
+    lines += [r"\hline", r"\end{tabular}"]
+    Path(f"tables/{name}.tex").write_text("\n".join(lines) + "\n")
+    return table.round(decimals)
