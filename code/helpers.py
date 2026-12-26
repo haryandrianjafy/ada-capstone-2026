@@ -1,7 +1,7 @@
 """Shared settings and functions for notebooks 03 to 07.
 
-AI declaration: this module was drafted with Claude (Anthropic), which was asked to
-write the feature, covariance, optimizer, performance, bootstrap and output functions.
+AI declaration: the code in this module was drafted with the assistance of Claude
+(Anthropic), which helped to implement the functions described in this module.
 """
 import re
 from pathlib import Path
@@ -49,7 +49,7 @@ def risk_estimate(daily, model, n_factors=N_FACTORS):
     if model == "sample":
         cov = np.cov(daily, rowvar=False)
     elif model == "shrinkage":
-        cov = ledoit_wolf(daily)[0]
+        cov = ledoit_wolf(daily)[0]                         # weight of the blend set by the data
     elif model == "pca":
         # keep the main common movements, treat the rest as stock-specific noise
         sample = np.cov(daily, rowvar=False)
@@ -72,19 +72,22 @@ def optimize(mu, cov, gamma=RISK_AVERSION, cap=WEIGHT_CAP):
     as solving with all stocks at once, only faster.
     """
     n = len(mu)
+    # first short list: the 40 highest forecasts and the 40 least risky stocks
     active = np.zeros(n, dtype=bool)
     active[np.argsort(mu)[-40:]] = True
     active[np.argsort(np.diag(cov))[:40]] = True
     while True:
         idx = np.flatnonzero(active)
         k = len(idx)
+        # rules, in this order: sum = 1, every weight >= 0, every weight <= cap
         limits = np.column_stack([np.ones(k), np.eye(k), -np.eye(k)])
         bounds = np.concatenate([[1.0], np.zeros(k), -cap * np.ones(k)])
         sol = quadprog.solve_qp(gamma * cov[np.ix_(idx, idx)], mu[idx], limits, bounds, 1)
         w = np.zeros(n)
         w[idx] = sol[0]
-        # value of the "sum to one" constraint = benefit a stock must beat to enter
+        # gradient = benefit of adding a little of each stock to the portfolio
         gradient = mu - gamma * cov @ w
+        # stocks strictly between 0 and the cap show the benefit a new stock must beat
         free = (w > 1e-9) & (w < cap - 1e-9)
         hurdle = gradient[free].mean() if free.any() else gradient[w > 1e-9].min()
         missing = ~active & (gradient > hurdle + 1e-10)
@@ -105,6 +108,7 @@ def block_bootstrap_index(n_obs, n_draws=5000, block=6, seed=SEED):
     """Row numbers of resampled histories, drawn in blocks of consecutive months."""
     rng = np.random.default_rng(seed)
     n_blocks = int(np.ceil(n_obs / block))
+    # random first month of each block; after the last month, a block continues with the first
     starts = rng.integers(0, n_obs, size=(n_draws, n_blocks))
     index = (starts[:, :, None] + np.arange(block)) % n_obs
     return index.reshape(n_draws, -1)[:, :n_obs]
